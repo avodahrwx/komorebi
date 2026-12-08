@@ -7,6 +7,8 @@
 //! so that none of them is drawn on a monitor next to it.
 
 use crate::AnimationStyle;
+use crate::HIDDEN_HWNDS;
+use crate::HIDING_BEHAVIOUR;
 use crate::animation::ANIMATION_MANAGER;
 use crate::animation::GHOST_MOVEMENT_ENABLED;
 use crate::animation::RenderDispatcher;
@@ -20,6 +22,7 @@ use crate::animation::snapshot::Snapshot;
 use crate::animation::transition;
 use crate::border_manager;
 use crate::com::SetCloak;
+use crate::core::HidingBehaviour;
 use crate::core::Rect;
 use crate::focus_manager;
 use crate::stackbar_manager;
@@ -360,7 +363,18 @@ impl GhostDispatcher {
 
     fn uncloak(&self) {
         if self.cloaked.swap(false, Ordering::SeqCst) {
-            SetCloak(Window { hwnd: self.hwnd }.hwnd(), 1, 0);
+            // held while the cloak is lifted, as Window::hide holds it while it
+            // cloaks, so that the window cannot be hidden in between
+            let hidden = HIDDEN_HWNDS.lock();
+
+            if should_lift_cloak(self.hwnd, &hidden, *HIDING_BEHAVIOUR.lock()) {
+                SetCloak(Window { hwnd: self.hwnd }.hwnd(), 1, 0);
+            } else {
+                tracing::debug!(
+                    "ghost: leaving hwnd {} cloaked, as it was hidden while it was on its way",
+                    self.hwnd
+                );
+            }
         }
     }
 
@@ -685,5 +699,43 @@ impl RenderDispatcher for GhostDispatcher {
         self.dispose_ghost();
 
         self.finalise_managers();
+    }
+}
+
+/// Whether the cloak a ghost put on its window is to be lifted when the ghost is
+/// done with it.
+///
+/// komorebi can hide a window while it is on its way, as it does the windows of a
+/// stack that are not on top when another is brought up. When windows are hidden by
+/// cloaking them, the cloak the ghost put on is the one that hides the window, and
+/// lifting it shows a window that is meant to be hidden. komorebi takes a hidden
+/// window that is shown for the user going to it, brings it up and hides the one
+/// that was on top, whose ghost then shows that one again, and the two take turns
+/// for as long as they are laid out: every turn moves one of them.
+fn should_lift_cloak(hwnd: isize, hidden: &[isize], hiding_behaviour: HidingBehaviour) -> bool {
+    !(matches!(hiding_behaviour, HidingBehaviour::Cloak) && hidden.contains(&hwnd))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_that_is_not_hidden_is_uncloaked() {
+        assert!(should_lift_cloak(1, &[2, 3], HidingBehaviour::Cloak));
+    }
+
+    #[test]
+    fn a_window_hidden_on_its_way_is_left_cloaked() {
+        assert!(!should_lift_cloak(2, &[2, 3], HidingBehaviour::Cloak));
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn a_window_hidden_some_other_way_has_the_ghosts_cloak_lifted() {
+        // it is hidden by being hidden or minimized, and the cloak is the ghost's
+        // alone, which would leave it unseen when it is shown again
+        assert!(should_lift_cloak(2, &[2], HidingBehaviour::Hide));
+        assert!(should_lift_cloak(2, &[2], HidingBehaviour::Minimize));
     }
 }

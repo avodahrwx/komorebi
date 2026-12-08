@@ -488,7 +488,14 @@ impl WindowManager {
                         needs_reconciliation = self.needs_reconciliation(window)?;
 
                         if let Some((m_idx, ws_idx)) = needs_reconciliation {
-                            self.perform_reconciliation(window, (m_idx, ws_idx))?;
+                            if self.reconciliation_breaker.allow(std::time::Instant::now()) {
+                                self.perform_reconciliation(window, (m_idx, ws_idx))?;
+                            } else {
+                                tracing::debug!(
+                                    "not following hwnd {} to monitor {m_idx}, workspace {ws_idx}",
+                                    window.hwnd
+                                );
+                            }
 
                             // Since there was a reconciliation after an `alt-tab`, that means this
                             // window is already handled by komorebi so we shouldn't proceed with

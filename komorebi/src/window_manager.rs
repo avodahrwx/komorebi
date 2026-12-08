@@ -63,6 +63,7 @@ use crate::container::Container;
 use crate::current_virtual_desktop;
 use crate::load_configuration;
 use crate::monitor::Monitor;
+use crate::reconciliation_breaker::ReconciliationBreaker;
 use crate::ring::Ring;
 use crate::should_act;
 use crate::should_act_individual;
@@ -99,6 +100,8 @@ pub struct WindowManager {
     pub pending_move_op: Arc<Option<(usize, usize, isize, Rect)>>,
     pub already_moved_window_handles: Arc<Mutex<HashSet<isize>>>,
     pub uncloack_to_ignore: usize,
+    /// Stops following hidden windows that are shown over and over
+    pub reconciliation_breaker: ReconciliationBreaker,
     /// Maps each known window hwnd to the (monitor, workspace) index pair managing it
     pub known_hwnds: HashMap<isize, (usize, usize)>,
 }
@@ -177,6 +180,7 @@ impl WindowManager {
             pending_move_op: Arc::new(None),
             already_moved_window_handles: Arc::new(Mutex::new(HashSet::new())),
             uncloack_to_ignore: 0,
+            reconciliation_breaker: ReconciliationBreaker::default(),
             known_hwnds: HashMap::new(),
         })
     }

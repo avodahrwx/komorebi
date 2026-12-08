@@ -18,6 +18,7 @@ pub mod process_command;
 pub mod process_event;
 pub mod process_movement;
 pub mod reaper;
+pub mod reconciliation_breaker;
 pub mod scrolling;
 pub mod set_window_position;
 pub mod splash;
